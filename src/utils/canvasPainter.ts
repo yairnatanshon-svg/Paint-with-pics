@@ -343,11 +343,11 @@ export function hitTestPaintedStamp(
   return null;
 }
 
-export function compositeLayersToDataUrl(
+export function compositeLayersToCanvas(
   layers: TimeLayer[],
   canvasMap: Map<string, HTMLCanvasElement>,
   paper: CanvasPaper
-): string | null {
+): HTMLCanvasElement | null {
   const out = document.createElement('canvas');
   out.width = CANVAS_WIDTH;
   out.height = CANVAS_HEIGHT;
@@ -367,5 +367,42 @@ export function compositeLayersToDataUrl(
     ctx.restore();
   }
 
-  return out.toDataURL('image/png');
+  return out;
+}
+
+export function compositeLayersToBlob(
+  layers: TimeLayer[],
+  canvasMap: Map<string, HTMLCanvasElement>,
+  paper: CanvasPaper,
+  mimeType: 'image/png' | 'image/jpeg' = 'image/png',
+  quality = 0.94
+): Promise<Blob | null> {
+  return new Promise((resolve) => {
+    try {
+      const out = compositeLayersToCanvas(layers, canvasMap, paper);
+      if (!out) {
+        resolve(null);
+        return;
+      }
+      out.toBlob((blob) => resolve(blob), mimeType, quality);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+export function compositeLayersToDataUrl(
+  layers: TimeLayer[],
+  canvasMap: Map<string, HTMLCanvasElement>,
+  paper: CanvasPaper,
+  mimeType: 'image/png' | 'image/jpeg' = 'image/png',
+  quality = 0.94
+): string | null {
+  try {
+    const out = compositeLayersToCanvas(layers, canvasMap, paper);
+    if (!out) return null;
+    return out.toDataURL(mimeType, quality);
+  } catch {
+    return null;
+  }
 }

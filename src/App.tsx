@@ -13,6 +13,7 @@ import {
 import {
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
+  compositeLayersToBlob,
   compositeLayersToDataUrl,
 } from './utils/canvasPainter';
 import { TopBar } from './components/TopBar';
@@ -21,6 +22,7 @@ import { StudioCanvas } from './components/StudioCanvas';
 import { LayersPanel } from './components/LayersPanel';
 import { MemoryFilmstrip } from './components/MemoryFilmstrip';
 import { MemoryLightbox } from './components/MemoryLightbox';
+import { ExportFormat, ExportModal } from './components/ExportModal';
 
 const INITIAL_BRUSH: BrushSettings = {
   style: 'polaroid',
@@ -56,6 +58,10 @@ export default function App() {
   const [seqIndex, setSeqIndex] = useState<number>(0);
 
   const [inspectedStamp, setInspectedStamp] = useState<PaintedStamp | null>(null);
+  const [exportOpen, setExportOpen] = useState<boolean>(false);
+  const [exportFormat, setExportFormat] = useState<ExportFormat>('png');
+  const [exportPreviewUrl, setExportPreviewUrl] = useState<string | null>(null);
+  const [exportBlob, setExportBlob] = useState<Blob | null>(null);
   const [isDraggingFiles, setIsDraggingFiles] = useState<boolean>(false);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -79,7 +85,6 @@ export default function App() {
     memories.forEach((mem) => {
       if (imageCacheRef.current.has(mem.id)) return;
       const img = new Image();
-      img.crossOrigin = 'anonymous';
       img.onload = () => {
         if (img.naturalWidth > 0 && img.naturalHeight > 0) {
           const naturalRatio = img.naturalWidth / img.naturalHeight;
@@ -259,15 +264,85 @@ export default function App() {
     notify('הקנבס נוקה');
   }, [layers, notify]);
 
-  const handleExport = useCallback(() => {
-    const dataUrl = compositeLayersToDataUrl(layers, canvasMapRef.current, paper);
-    if (!dataUrl) return;
+  const prepareExportArtifact = useCallback(
+    async (format: ExportFormat) => {
+      const mimeType = format === 'jpeg' ? 'image/jpeg' : 'image/png';
+      const blob = await compositeLayersToBlob(
+        layers,
+        canvasMapRef.current,
+        paper,
+        mimeType,
+        0.94
+      );
+      if (!blob) {
+        notify('אירעה שגיאה בהכנת הקובץ לייצוא — נסה שוב');
+        return null;
+      }
+      const nextUrl = URL.createObjectURL(blob);
+      setExportBlob(blob);
+      setExportPreviewUrl((prev) => {
+        if (prev && prev.startsWith('blob:')) URL.revokeObjectURL(prev);
+        return nextUrl;
+      });
+      return { blob, url: nextUrl };
+    },
+    [layers, paper, notify]
+  );
+
+  const handleExport = useCallback(async () => {
+    const result = await prepareExportArtifact(exportFormat);
+    if (!result) return;
+    setExportOpen(true);
+  }, [exportFormat, prepareExportArtifact]);
+
+  const handleExportFormatChange = useCallback(
+    async (nextFormat: ExportFormat) => {
+      setExportFormat(nextFormat);
+      await prepareExportArtifact(nextFormat);
+    },
+    [prepareExportArtifact]
+  );
+
+  const handleDownloadExport = useCallback(() => {
+    if (!exportPreviewUrl) return;
+    const ext = exportFormat === 'jpeg' ? 'jpg' : 'png';
     const link = document.createElement('a');
-    link.download = `memory-brush-${Date.now()}.png`;
-    link.href = dataUrl;
+    link.href = exportPreviewUrl;
+    link.download = `memory-brush-${Date.now()}.${ext}`;
+    link.rel = 'noopener';
+    document.body.appendChild(link);
     link.click();
-    notify('היצירה יוצאה כתמונת PNG');
-  }, [layers, paper, notify]);
+    document.body.removeChild(link);
+    notify(`היצירה יורדת כקובץ ${ext.toUpperCase()}`);
+  }, [exportPreviewUrl, exportFormat, notify]);
+
+  const handleCopyExport = useCallback(async () => {
+    try {
+      const pngBlob =
+        exportFormat === 'png' && exportBlob
+          ? exportBlob
+          : await compositeLayersToBlob(layers, canvasMapRef.current, paper, 'image/png');
+      if (!pngBlob || !navigator.clipboard || typeof ClipboardItem === 'undefined') {
+        notify('העתקה ישירה אינה נתמכת בדפדפן זה — השתמש בהורדה או בלחיצה ימנית');
+        return false;
+      }
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngBlob })]);
+      notify('התמונה הועתקה ללוח');
+      return true;
+    } catch {
+      notify('לא ניתן להעתיק ללוח כאן — השתמש בכפתור ההורדה או בלחיצה ימנית על התמונה');
+      return false;
+    }
+  }, [exportFormat, exportBlob, layers, paper, notify]);
+
+  const handleCloseExport = useCallback(() => {
+    setExportOpen(false);
+    setExportBlob(null);
+    setExportPreviewUrl((prev) => {
+      if (prev && prev.startsWith('blob:')) URL.revokeObjectURL(prev);
+      return null;
+    });
+  }, []);
 
   const handleSampleCanvas = useCallback(() => {
     const dataUrl = compositeLayersToDataUrl(layers, canvasMapRef.current, paper);
@@ -499,6 +574,17 @@ export default function App() {
         layerName={inspectedLayerName}
         onClose={() => setInspectedStamp(null)}
         onIsolateMemory={handleIsolateMemory}
+      />
+
+      {/* Reliable Export Modal (PNG/JPG Blob Download + Copy + Right-Click Fallback) */}
+      <ExportModal
+        open={exportOpen}
+        previewUrl={exportPreviewUrl}
+        format={exportFormat}
+        onFormatChange={handleExportFormatChange}
+        onDownload={handleDownloadExport}
+        onCopy={handleCopyExport}
+        onClose={handleCloseExport}
       />
 
       {/* Drag & Drop Full-Studio Overlay */}
