@@ -1,0 +1,6 @@
+{
+  "name": "מכחול זיכרון",
+  "description": "תוכנת ציור יצירתית שבה המברשת מציירת בשובלים חיים של תמונות אישיות וזיכרונות על שכבות זמן עם כלי גירוד וחשיפה.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
